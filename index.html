@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<!--
+  Leggende di Bari · pagina pubblica di verifica delle carte (Passo 5.5).
+  Questo è il modello: `npm run pagina-verifica` lo copia in verifica/pubblica/index.html mettendo al posto di
+  https://jnahwlrvdililoihqdzv.supabase.co e sb_publishable_NKokcB12r9AmW0MlZZdXgw_RqcV6HeS l'indirizzo del server e la chiave pubblicabile (presi da .env: sono pubblici,
+  stanno anche dentro l'app). Quella pagina va nel progetto pubblico «leggende-bari-verifica» su GitHub Pages.
+  La pagina non conosce nessun segreto: chiede al server se codice e firma della carta sono giusti.
+-->
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://jnahwlrvdililoihqdzv.supabase.co; img-src data:">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Leggende di Bari · Verifica delle carte</title>
+<style>
+  :root { --carta: #f5eddc; --inchiostro: #13242e; --tenue: #5a6b75; --rosso: #d62839; --oro: #c9962b; --verde: #2e7d4f; --linea: #e6ddcb; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--carta); color: var(--inchiostro); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 520px; margin: 0 auto; padding: 20px 16px 40px; }
+  header { text-align: center; margin-bottom: 18px; }
+  header .marchio { font-size: 13px; font-weight: 800; letter-spacing: 2px; color: var(--rosso); text-transform: uppercase; }
+  header h1 { margin: 4px 0 0; font-size: 22px; }
+  .riquadro { background: #fff; border-radius: 16px; padding: 18px; box-shadow: 0 2px 10px rgba(19,36,46,.08); }
+  .esito { display: inline-block; font-weight: 900; font-size: 15px; padding: 6px 12px; border-radius: 999px; }
+  .esito.si { background: #e3f3e8; color: var(--verde); }
+  .esito.no { background: #fbe4e6; color: var(--rosso); }
+  .creatura { font-size: 26px; font-weight: 900; margin: 12px 0 2px; }
+  .rarita { font-weight: 800; color: var(--tenue); }
+  .bollino { display: inline-block; margin-top: 8px; background: var(--rosso); color: #fff; font-weight: 900; font-size: 13px; padding: 4px 10px; border-radius: 8px; }
+  dl { margin: 16px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; }
+  dt { color: var(--tenue); font-weight: 700; font-size: 14px; }
+  dd { margin: 0; font-weight: 800; overflow-wrap: anywhere; }
+  .dna { margin-top: 16px; border-top: 1px solid var(--linea); padding-top: 12px; }
+  .dna h2 { font-size: 15px; margin: 0 0 6px; display: flex; justify-content: space-between; }
+  .dna ul { list-style: none; margin: 0; padding: 0; }
+  .dna li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; font-size: 14px; }
+  .dna li span:first-child { color: var(--tenue); }
+  .nota { font-size: 13px; color: var(--tenue); margin: 14px 0 0; font-style: italic; }
+  form { margin-top: 20px; display: grid; gap: 8px; }
+  form h2 { font-size: 16px; margin: 0; }
+  label { font-size: 13px; font-weight: 700; color: var(--tenue); }
+  input { font: inherit; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--linea); background: #fffdf7; width: 100%; }
+  button { font: inherit; font-weight: 800; color: #fff; background: var(--rosso); border: 0; border-radius: 12px; padding: 12px; cursor: pointer; }
+  footer { margin-top: 24px; font-size: 13px; color: var(--tenue); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="marchio">Leggende di Bari</div>
+    <h1>Verifica delle carte</h1>
+  </header>
+
+  <section class="riquadro" id="risultato" aria-live="polite">
+    <p id="attesa">Inquadra il QR sul retro di una carta, oppure scrivi qui sotto codice e firma.</p>
+  </section>
+
+  <form id="modulo" class="riquadro">
+    <h2>Controlla una carta</h2>
+    <label for="codice">Codice della carta</label>
+    <input id="codice" autocomplete="off" spellcheck="false" placeholder="BA-SCZ-7K3F-9Q2M" maxlength="40">
+    <label for="firma">Firma digitale</label>
+    <input id="firma" autocomplete="off" spellcheck="false" placeholder="7K3F-9Q2M-AB4D" maxlength="40">
+    <button type="submit">Controlla</button>
+  </form>
+
+  <footer>
+    Questa pagina mostra solo i dati pubblici di una carta: mai il luogo della cattura, l'ora o l'account di chi la possiede.
+  </footer>
+</main>
+
+<script>
+(function () {
+  'use strict';
+  var SERVER = 'https://jnahwlrvdililoihqdzv.supabase.co';
+  var CHIAVE_PUBBLICA = 'sb_publishable_NKokcB12r9AmW0MlZZdXgw_RqcV6HeS';
+  var RARITA = ["Comune","Non comune","Raro","Leggendario","Forma risvegliata"];
+  var risultato = document.getElementById('risultato');
+
+  function el(tag, classe, testo) {
+    var x = document.createElement(tag);
+    if (classe) x.className = classe;
+    if (testo !== undefined && testo !== null) x.textContent = String(testo);
+    return x;
+  }
+  function riga(dl, etichetta, valore) {
+    dl.appendChild(el('dt', null, etichetta));
+    dl.appendChild(el('dd', null, valore));
+  }
+  function percento(n) {
+    return Number(n).toLocaleString('it-IT', { maximumFractionDigits: 2 }) + '%';
+  }
+  function giorno(iso) {
+    var p = String(iso).split('-').map(Number);
+    return new Date(p[0], p[1] - 1, p[2]).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  function numero(c) {
+    if (c.fuoriSerie) return 'Fuori serie';
+    if (!c.numero || !c.tetto) return 'Edizione base';
+    return 'N. ' + String(c.numero).padStart(String(c.tetto).length, '0') + ' / ' + c.tetto;
+  }
+  function pulisci(x) {
+    return String(x || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+  }
+
+  function mostraValida(c) {
+    risultato.replaceChildren();
+    risultato.appendChild(el('span', 'esito si', '✓ Carta autentica'));
+    risultato.appendChild(el('div', 'creatura', c.creatura));
+    risultato.appendChild(el('div', 'rarita', RARITA[c.rarita] || ''));
+    if (c.primo) risultato.appendChild(el('div', 'bollino', 'Scopritore · 1 di 1'));
+    var dl = el('dl');
+    riga(dl, 'Codice', c.codice);
+    riga(dl, 'Numero', numero(c));
+    riga(dl, 'Catturata il', giorno(c.giorno));
+    riga(dl, 'Città', c.citta);
+    riga(dl, 'Scopritore', 'Esploratore ' + c.scopritore);
+    risultato.appendChild(dl);
+    if (c.dna && c.dna.length) {
+      var box = el('div', 'dna');
+      var p = c.dna.reduce(function (a, x) { return a * (Number(x.peso) / 100); }, 1);
+      var titolo = el('h2');
+      titolo.appendChild(el('span', null, 'DNA'));
+      titolo.appendChild(el('span', null, p > 0 ? '1 su ' + Math.round(1 / p).toLocaleString('it-IT') : ''));
+      box.appendChild(titolo);
+      var ul = el('ul');
+      c.dna.forEach(function (x) {
+        var li = el('li');
+        li.appendChild(el('span', null, x.categoria + ' · ' + x.variante));
+        li.appendChild(el('span', null, percento(x.peso)));
+        ul.appendChild(li);
+      });
+      box.appendChild(ul);
+      risultato.appendChild(box);
+    }
+    if (c.serie === 'prova') {
+      risultato.appendChild(el('p', 'nota', 'Serie di prova: all’uscita del gioco i numeri ripartono da 1.'));
+    }
+  }
+
+  function mostraNonValida() {
+    risultato.replaceChildren();
+    risultato.appendChild(el('span', 'esito no', '✗ Carta non riconosciuta'));
+    risultato.appendChild(el('p', null,
+      'Il codice o la firma non corrispondono a nessuna carta del gioco. Controlla di averli scritti bene. ' +
+      'Una carta può anche non esistere più, se il suo account è stato cancellato.'));
+  }
+
+  function mostraErrore() {
+    risultato.replaceChildren();
+    risultato.appendChild(el('span', 'esito no', 'Server non raggiungibile'));
+    risultato.appendChild(el('p', null, 'Non riesco a controllare adesso. Controlla la connessione e riprova tra poco.'));
+  }
+
+  function controlla(codice, firma) {
+    risultato.replaceChildren(el('p', null, 'Sto controllando…'));
+    fetch(SERVER + '/rest/v1/rpc/verifica_carta', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: CHIAVE_PUBBLICA },
+      body: JSON.stringify({ p_codice: codice, p_firma: firma })
+    })
+      .then(function (r) { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then(function (c) { if (c && c.valida) mostraValida(c); else mostraNonValida(); })
+      .catch(mostraErrore);
+  }
+
+  // Dal QR: ...#CODICE.FIRMA (la parte dopo il "#" non arriva nemmeno al sito della pagina).
+  function daIndirizzo() {
+    var parti = decodeURIComponent(location.hash.replace(/^#/, '')).split('.');
+    if (parti.length !== 2 || !parti[0] || !parti[1]) return;
+    document.getElementById('codice').value = pulisci(parti[0]);
+    document.getElementById('firma').value = pulisci(parti[1]);
+    controlla(pulisci(parti[0]), pulisci(parti[1]));
+  }
+
+  document.getElementById('modulo').addEventListener('submit', function (ev) {
+    ev.preventDefault();
+    var codice = pulisci(document.getElementById('codice').value);
+    var firma = pulisci(document.getElementById('firma').value);
+    if (!codice || !firma) return;
+    history.replaceState(null, '', '#' + codice + '.' + firma.replace(/-/g, ''));
+    controlla(codice, firma);
+  });
+  window.addEventListener('hashchange', daIndirizzo);
+  daIndirizzo();
+})();
+</script>
+</body>
+</html>
